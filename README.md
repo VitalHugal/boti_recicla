@@ -31,8 +31,9 @@ A aplicação foi estruturada para ser consumida por diferentes clientes, como t
 
 - **Backend**: PHP 8.2+ / Laravel 11
 - **Autenticação**: Laravel Sanctum (usuários) e tokens estáticos por cliente (totem e parceiro)
-- **Banco de Dados**: MySQL em produção, SQLite em memória nos testes
+- **Banco de Dados**: PostgreSQL ou MySQL, SQLite em memória nos testes
 - **Qualidade**: PHPUnit, Laravel Pint e GitHub Actions
+- **Infraestrutura**: Docker (Nginx, PHP-FPM, worker de fila e PostgreSQL)
 
 ## Arquitetura
 
@@ -62,12 +63,43 @@ Decisões principais:
 
 ## Primeiros Passos
 
-### Pré-requisitos
+### Com Docker (recomendado)
 
-- PHP >= 8.2 com as extensões `openssl`, `pdo_mysql` (ou `pdo_sqlite`) e `mbstring`
+Requer apenas Docker com Compose v2. Sobe Nginx, PHP-FPM, worker de fila e PostgreSQL 16.
+
+```bash
+cd back
+cp .env.example .env
+docker compose run --rm --no-deps app php artisan key:generate --show   # cole o valor em APP_KEY no .env
+# preencha TOTEM_API_TOKEN, PARTNER_API_TOKEN e CPF_HASH_KEY no .env
+docker compose up -d
+```
+
+| Serviço | Endereço |
+| --- | --- |
+| API | http://localhost:8000/api |
+| PostgreSQL (DBeaver etc.) | `localhost:5433`, banco/usuário/senha `botirecicla` |
+
+O código é montado do seu disco, então as edições valem na hora. `vendor/` e `node_modules/` ficam em volumes do Docker, fora do sistema de arquivos do host, o que deixa o ambiente muito mais rápido no Docker Desktop (macOS/Windows). As dependências do Composer são reinstaladas sozinhas quando o `composer.lock` muda.
+
+```bash
+docker compose exec app php artisan test          # testes (SQLite em memória, não toca no Postgres)
+docker compose exec app vendor/bin/pint --test    # estilo de código
+docker compose exec app php artisan app:export-report pending
+docker compose --profile assets up -d node        # Vite, só para os assets da página inicial
+docker compose logs -f app queue
+```
+
+Para uma stack de produção (imagens imutáveis, sem dependências de dev e sem bind mount): `docker compose -f docker-compose.prod.yml up -d --build`.
+
+### Sem Docker
+
+#### Pré-requisitos
+
+- PHP >= 8.2 com as extensões `openssl`, `mbstring` e `pdo_pgsql`, `pdo_mysql` ou `pdo_sqlite`
 - Composer
 
-### Instalação
+#### Instalação
 
 ```bash
 git clone https://github.com/Vgress/Botirecicla.git
@@ -93,7 +125,7 @@ php artisan queue:work   # processa o job do Zabbix
 php artisan serve
 ```
 
-### Testes
+#### Testes
 
 ```bash
 php artisan test

@@ -1,0 +1,102 @@
+# Development stack. Source code is bind-mounted for live editing;
+# vendor/ and node_modules/ live in named volumes, which keeps them off
+# the host filesystem (much faster on Docker Desktop for macOS/Windows).
+#
+# Production: docker compose -f docker-compose.prod.yml up -d --build
+name: botirecicla
+
+x-app: &app
+  build:
+    context: .
+    target: development
+    args:
+      UID: ${UID:-1000}
+      GID: ${GID:-1000}
+  image: botirecicla/app:dev
+  env_file: .env
+  environment:
+    APP_ENV: local
+    LOG_CHANNEL: stderr
+    DB_CONNECTION: pgsql
+    DB_HOST: db
+    DB_PORT: 5432
+    DB_DATABASE: ${DB_DATABASE:-botirecicla}
+    DB_USERNAME: ${DB_USERNAME:-botirecicla}
+    DB_PASSWORD: ${DB_PASSWORD:-botirecicla}
+    CACHE_STORE: database
+    SESSION_DRIVER: database
+    QUEUE_CONNECTION: database
+  volumes:
+    - .:/var/www/html
+    - vendor:/var/www/html/vendor
+    - node_modules:/var/www/html/node_modules
+
+services:
+  app:
+    <<: *app
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "SCRIPT_NAME=/ping SCRIPT_FILENAME=/ping REQUEST_METHOD=GET cgi-fcgi -bind -connect 127.0.0.1:9000 || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+  queue:
+    <<: *app
+    # queue:listen reloads the code on every job, so edits apply without restarts.
+    command: ["php", "artisan", "queue:listen", "--tries=3"]
+    depends_on:
+      app:
+        condition: service_healthy
+
+  web:
+    image: nginx:1.27-alpine
+    ports:
+      - "${APP_PORT:-8000}:80"
+    volumes:
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./public:/var/www/html/public:ro
+    depends_on:
+      app:
+        condition: service_healthy
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-botirecicla}
+      POSTGRES_USER: ${DB_USERNAME:-botirecicla}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-botirecicla}
+    ports:
+      # 5433 on the host so it does not clash with a local PostgreSQL.
+      - "${DB_FORWARD_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Vite/Tailwind assets of the welcome page. The API does not need it:
+  # docker compose --profile assets up node
+  node:
+    image: node:22-alpine
+    profiles: ["assets"]
+    working_dir: /var/www/html
+    user: "${UID:-1000}:${GID:-1000}"
+    command: ["sh", "-c", "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0"]
+    ports:
+      - "${VITE_PORT:-5173}:5173"
+    volumes:
+      - .:/var/www/html
+      - node_modules:/var/www/html/node_modules
+    depends_on:
+      - app
+
+volumes:
+  pgdata:
+  vendor:
+  node_modules:
