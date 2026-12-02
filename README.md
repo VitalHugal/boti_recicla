@@ -29,7 +29,7 @@ A aplicação foi estruturada para ser consumida por diferentes clientes, como t
 
 ## Tecnologias Utilizadas
 
-- **Backend**: PHP 8.2+ / Laravel 11
+- **Backend**: PHP 8.3+ / Laravel 13
 - **Autenticação**: Laravel Sanctum (usuários) e tokens estáticos por cliente (totem e parceiro)
 - **Banco de Dados**: PostgreSQL ou MySQL, SQLite em memória nos testes
 - **Documentação**: OpenAPI 3.1 com Swagger UI (L5-Swagger)
@@ -99,7 +99,7 @@ Para uma stack de produção (imagens imutáveis, sem dependências de dev e sem
 
 #### Pré-requisitos
 
-- PHP >= 8.2 com as extensões `openssl`, `mbstring` e `pdo_pgsql`, `pdo_mysql` ou `pdo_sqlite`
+- PHP >= 8.3 com as extensões `openssl`, `mbstring` e `pdo_pgsql`, `pdo_mysql` ou `pdo_sqlite`
 - Composer
 
 #### Instalação

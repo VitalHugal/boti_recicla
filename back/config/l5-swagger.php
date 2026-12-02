@@ -1,5 +1,9 @@
 <?php
 
+use L5Swagger\CustomBuilderInterface;
+use L5Swagger\CustomGeneratorInterface;
+use OpenApi\scan;
+
 return [
     'default' => 'default',
     'documentations' => [
@@ -112,21 +116,22 @@ return [
              * The swagger-php mode: `classic`, `hybrid` or `spec`.
              *
              * - classic: classic attributes and docblock annotations, through the processors.
-             * - hybrid: classic attributes, docblock annotations and spec attributes, through the
-             *   augmenters. Custom `processors` run without the classic processors around them.
+             *   Deprecated by swagger-php 7 and removed in swagger-php 8.
+             * - hybrid (default): classic attributes, docblock annotations and spec attributes, through
+             *   the augmenters. Custom `processors` run without the classic processors around them.
              * - spec: spec attributes only. `processors`, `analyser` and `generator_factory` do not apply.
              *
              * In hybrid and spec mode `default_processors_configuration` takes augmenter keys,
              * apart from `generator.*` in hybrid mode. `analysis` requires classic mode, and
-             * `builder_factory` sets the mode on its builder instead.
+             * this option does not apply to `builder_factory`, which sets the mode on its builder.
              *
              * @link https://zircote.github.io/swagger-php/guide/modes.html
              */
-            'mode' => env('L5_SWAGGER_SCAN_MODE', 'classic'),
+            'mode' => env('L5_SWAGGER_SCAN_MODE', 'hybrid'),
 
             /**
              * swagger-php plugins, in the order they configure the builder: a class name, or a class
-             * name mapped to the plugin's settings. Requires zircote/swagger-php 7.3 or later, and the
+             * name mapped to the plugin's settings. Requires the
              * `hybrid` or `spec` mode. With `builder_factory`, add the plugins on the builder instead.
              *
              * 'plugins' => [
@@ -143,7 +148,7 @@ return [
              * Use this to provide a custom pre-configured generator.
              * Accepts an instance or a class name (FQCN) implementing the interface.
              *
-             * @see \L5Swagger\CustomGeneratorInterface
+             * @see CustomGeneratorInterface
              */
             'generator_factory' => null,
 
@@ -152,7 +157,7 @@ return [
              * Use this instead of `generator_factory` to generate through a pre-configured builder.
              * Accepts an instance or a class name (FQCN) implementing the interface.
              *
-             * @see \L5Swagger\CustomBuilderInterface
+             * @see CustomBuilderInterface
              */
             'builder_factory' => null,
 
@@ -177,7 +182,7 @@ return [
             /**
              * analyser: defaults to \OpenApi\StaticAnalyser .
              *
-             * @see \OpenApi\scan
+             * @see scan
              */
             'analyser' => null,
 
@@ -188,7 +193,7 @@ return [
              * directly instead of \OpenApi\Builder. swagger-php 7 deprecates the generator,
              * and swagger-php 8 removes it.
              *
-             * @see \OpenApi\scan
+             * @see scan
              */
             'analysis' => null,
 
@@ -201,7 +206,7 @@ return [
              *   ['class' => MyProcessor::class, 'after' => SomeProcessor::class]
              *
              * @link https://github.com/zircote/swagger-php/tree/master/Examples/processors/schema-query-parameter
-             * @see \OpenApi\scan
+             * @see scan
              */
             'processors' => [
                 // \App\SwaggerProcessors\SchemaQueryParameter::class,
@@ -211,7 +216,7 @@ return [
             /**
              * pattern: string       $pattern File pattern(s) to scan (default: *.php) .
              *
-             * @see \OpenApi\scan
+             * @see scan
              */
             'pattern' => null,
 
