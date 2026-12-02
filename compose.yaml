@@ -1,0 +1,8 @@
+# Lets `docker compose ...` run from the repository root as well.
+# The stack itself is defined in back/docker-compose.yml.
+name: botirecicla
+
+include:
+  - path: back/docker-compose.yml
+    project_directory: back
+    env_file: back/.env
