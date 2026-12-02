@@ -32,6 +32,7 @@ A aplicação foi estruturada para ser consumida por diferentes clientes, como t
 - **Backend**: PHP 8.2+ / Laravel 11
 - **Autenticação**: Laravel Sanctum (usuários) e tokens estáticos por cliente (totem e parceiro)
 - **Banco de Dados**: PostgreSQL ou MySQL, SQLite em memória nos testes
+- **Documentação**: OpenAPI 3.1 com Swagger UI (L5-Swagger)
 - **Qualidade**: PHPUnit, Laravel Pint e GitHub Actions
 - **Infraestrutura**: Docker (Nginx, PHP-FPM, worker de fila e PostgreSQL)
 
@@ -45,6 +46,7 @@ app/
 │   ├── Resources/                              # formato das respostas JSON
 │   ├── Responses/ApiResponse.php               # envelope { success, message, data }
 │   └── Middleware/AuthenticateStaticToken.php  # autenticação máquina-a-máquina
+├── OpenApi/                                    # spec OpenAPI: info, segurança e schemas compartilhados
 ├── Services/                                   # regras de negócio (pesagem, resgate, cadastro)
 ├── Exceptions/BusinessRuleException.php        # violações de regra -> HTTP 4xx
 ├── Support/                                    # CpfHasher (HMAC) e LegacyCipher (migração)
@@ -78,6 +80,7 @@ Na primeira subida, em desenvolvimento, o container preenche no `.env` os segred
 | Serviço | Endereço |
 | --- | --- |
 | API | http://localhost:8000/api |
+| Swagger UI | http://localhost:8000/api/documentation |
 | PostgreSQL (DBeaver etc.) | `localhost:5433`, banco/usuário/senha `botirecicla` |
 
 O código é montado do seu disco, então as edições valem na hora. `vendor/` e `node_modules/` ficam em volumes do Docker, fora do sistema de arquivos do host, o que deixa o ambiente muito mais rápido no Docker Desktop (macOS/Windows). As dependências do Composer são reinstaladas sozinhas quando o `composer.lock` muda.
@@ -149,6 +152,13 @@ O comando é idempotente. Depois de executá-lo, remova `LEGACY_ENCRYPTION_KEY` 
 - **`php artisan app:migrate-legacy-encryption [--dry-run]`**: recriptografa os dados do formato antigo.
 
 ## Endpoints da API
+
+A documentação interativa (OpenAPI 3.1) fica em **`/api/documentation`**. Para testar pelo navegador, clique em **Authorize** e informe o token do cliente: `totemToken`, `partnerToken` ou `userToken`, este último devolvido em `POST /api/register`. O JSON da spec fica em `/docs`.
+
+- As operações são documentadas com atributos PHP (`#[OA\Post(...)]`) nos próprios controllers. Info, esquemas de segurança e schemas reutilizáveis ficam em `app/OpenApi/`.
+- Com `APP_ENV=local`, a spec é regenerada a cada acesso. Nos outros ambientes, gere com `php artisan l5-swagger:generate`; a imagem de produção já faz isso no build.
+- A UI fica desligada em produção, a menos que `API_DOCS_ENABLED=true`.
+- O teste `ApiDocumentationTest` falha se alguma rota da API ficar fora da spec, se a spec descrever uma rota que não existe ou se o esquema de autenticação documentado não for o do middleware.
 
 Todas as respostas seguem o envelope `{ "success": bool, "message": string, "data"?: any, "errors"?: object }`.
 

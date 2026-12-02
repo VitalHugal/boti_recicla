@@ -19,3 +19,4 @@ storage/framework/views/*
 storage/logs/*
 bootstrap/cache/*.php
 database/*.sqlite
+storage/api-docs

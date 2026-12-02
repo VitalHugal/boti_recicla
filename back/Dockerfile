@@ -61,6 +61,7 @@ RUN composer install --no-dev --no-interaction --no-scripts --no-autoloader --pr
 COPY . .
 RUN composer dump-autoload --optimize --classmap-authoritative --no-dev \
     && php artisan package:discover --ansi \
+    && php artisan l5-swagger:generate \
     && chown -R www-data:www-data storage bootstrap/cache
 
 ############################

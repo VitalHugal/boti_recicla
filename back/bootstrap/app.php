@@ -2,6 +2,7 @@
 
 use App\Exceptions\BusinessRuleException;
 use App\Http\Middleware\AuthenticateStaticToken;
+use App\Http\Middleware\EnsureApiDocsEnabled;
 use App\Http\Responses\ApiResponse;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
@@ -27,6 +28,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->alias([
             'static.token' => AuthenticateStaticToken::class,
+            'api.docs' => EnsureApiDocsEnabled::class,
         ]);
 
         // Authenticate before route model binding, otherwise anonymous callers
