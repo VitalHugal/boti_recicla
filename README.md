@@ -34,9 +34,87 @@ A aplicação foi estruturada para ser consumida por diferentes clientes, como t
 - **Banco de Dados**: PostgreSQL ou MySQL, SQLite em memória nos testes
 - **Documentação**: OpenAPI 3.1 com Swagger UI (L5-Swagger)
 - **Qualidade**: PHPUnit, Laravel Pint e GitHub Actions
-- **Infraestrutura**: Docker (Nginx, PHP-FPM, worker de fila e PostgreSQL)
+- **Infraestrutura**: Docker (Nginx, PHP-FPM, worker de fila, scheduler e PostgreSQL)
 
 ## Arquitetura
+
+Três clientes consomem o mesmo backend, cada um com sua própria credencial. Um token de um cliente não abre as rotas de outro.
+
+```mermaid
+flowchart LR
+    subgraph clientes["Clientes"]
+        mobile["App mobile"]
+        totem["Totem de pesagem"]
+        partner["Parceiros"]
+    end
+
+    subgraph backend["Backend Laravel (Docker)"]
+        nginx["Nginx"]
+        register["POST /api/register<br/>público, 10 req/min por IP"]
+        sanctum["auth:sanctum<br/>token do usuário, expira em 24h"]
+        totemAuth["static.token:totem<br/>TOTEM_API_TOKEN"]
+        partnerAuth["static.token:partner<br/>PARTNER_API_TOKEN"]
+        services["Services<br/>Registration, Participation, Redemption"]
+        queue["Worker de fila"]
+        scheduler["Scheduler<br/>remove tokens expirados"]
+    end
+
+    db[("PostgreSQL<br/>dados pessoais criptografados")]
+    zabbix["Zabbix"]
+
+    mobile -- "Bearer token do cadastro" --> nginx
+    totem -- "Bearer TOTEM_API_TOKEN" --> nginx
+    partner -- "Bearer PARTNER_API_TOKEN" --> nginx
+
+    nginx --> register
+    nginx --> sanctum
+    nginx --> totemAuth
+    nginx --> partnerAuth
+
+    register --> services
+    sanctum --> services
+    totemAuth --> services
+    partnerAuth --> services
+
+    services --> db
+    services -. "job após o commit" .-> queue
+    queue --> zabbix
+    scheduler --> db
+```
+
+Fluxo de uma participação, do cadastro ao resgate:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Usuário
+    participant M as App mobile
+    participant API as Backend
+    participant T as Totem
+    participant P as Parceiro
+
+    U->>M: Informa nome, e-mail e CPF
+    M->>API: POST /api/register
+    API-->>M: 201, token válido por 24h
+    M->>API: POST /api/start-weighing/{user}
+    Note over API: Lock de fila: uma pesagem por vez
+    T->>API: GET /api/check-queue
+    API-->>T: Pesagem em andamento (usuário)
+    T->>API: POST /api/confirmation-weighing/{user}
+    U->>T: Deposita os recicláveis
+    M->>API: POST /api/finish-weighing/{user}
+    T->>API: GET /api/check-finish-weight/{user}
+    T->>API: POST /api/send-results/{user} (peso e créditos)
+    T->>API: POST /api/finish-interaction/{user}
+    M->>API: GET /api/check-results/{user}
+    API-->>M: Créditos e peso
+    P->>API: GET /api/check-credits e GET /api/get-all-products
+    P->>API: POST /api/redeem
+    Note over API: Transação com lock: peso mínimo, saldo e estoque
+    API-->>P: 201, produto resgatado
+```
+
+Se o usuário abandona a pesagem, o totem chama `POST /api/finish-all/{user}`. A participação é encerrada e o token do usuário é revogado na hora, sem esperar as 24h.
 
 ```
 app/
@@ -67,7 +145,7 @@ Decisões principais:
 
 ### Com Docker (recomendado)
 
-Requer apenas Docker com Compose v2. Sobe Nginx, PHP-FPM, worker de fila e PostgreSQL 16.
+Requer apenas Docker com Compose v2. Sobe Nginx, PHP-FPM, worker de fila, scheduler e PostgreSQL 16.
 
 ```bash
 cd back
@@ -90,7 +168,7 @@ docker compose exec app php artisan test          # testes (SQLite em memória, 
 docker compose exec app vendor/bin/pint --test    # estilo de código
 docker compose exec app php artisan app:export-report pending
 docker compose --profile assets up -d node        # Vite, só para os assets da página inicial
-docker compose logs -f app queue
+docker compose logs -f app queue scheduler
 ```
 
 Para uma stack de produção (imagens imutáveis, sem dependências de dev e sem bind mount): `docker compose -f docker-compose.prod.yml up -d --build`.
@@ -119,12 +197,14 @@ Configure no `.env` o banco (`DB_*`) e os segredos da aplicação. Gere cada seg
 | `TOTEM_API_TOKEN` | Bearer token do totem de pesagem |
 | `PARTNER_API_TOKEN` | Bearer token da API de parceiros |
 | `CPF_HASH_KEY` | Chave do HMAC usado para localizar usuários pelo CPF |
+| `SANCTUM_EXPIRATION` | Validade do token do usuário, em minutos (padrão 1440, ou seja, 24h) |
 | `LEGACY_ENCRYPTION_KEY` | Apenas para migrar dados antigos (ver abaixo) |
 | `ZABBIX_*` | Monitoramento (desabilitado por padrão) |
 
 ```bash
 php artisan migrate
 php artisan queue:work   # processa o job do Zabbix
+php artisan schedule:work   # remove diariamente os tokens expirados
 php artisan serve
 ```
 
@@ -173,7 +253,7 @@ Todas as respostas seguem o envelope `{ "success": bool, "message": string, "dat
 - `POST /api/finish-interaction/{user}`: encerra a interação.
 - `POST /api/finish-all/{user}`: encerra por timeout e desativa o usuário.
 
-### Mobile (`Authorization: Bearer <token do cadastro>`)
+### Mobile (`Authorization: Bearer <token do cadastro>`, válido por 24h)
 O usuário só pode operar sobre o próprio `{user}`.
 - `POST /api/start-weighing/{user}`
 - `POST /api/finish-weighing/{user}`
