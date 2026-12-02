@@ -70,10 +70,10 @@ Requer apenas Docker com Compose v2. Sobe Nginx, PHP-FPM, worker de fila e Postg
 ```bash
 cd back
 cp .env.example .env
-docker compose run --rm --no-deps app php artisan key:generate --show   # cole o valor em APP_KEY no .env
-# preencha TOTEM_API_TOKEN, PARTNER_API_TOKEN e CPF_HASH_KEY no .env
 docker compose up -d
 ```
+
+Na primeira subida, em desenvolvimento, o container preenche no `.env` os segredos que estiverem vazios: `APP_KEY`, `TOTEM_API_TOKEN`, `PARTNER_API_TOKEN` e `CPF_HASH_KEY`. Os tokens gerados ficam no próprio `.env`, para você usar nas chamadas à API. Em produção nada é gerado: a stack não sobe sem os segredos configurados.
 
 | Serviço | Endereço |
 | --- | --- |
