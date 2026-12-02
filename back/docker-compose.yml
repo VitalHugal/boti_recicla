@@ -13,6 +13,8 @@ x-app: &app
       UID: ${UID:-1000}
       GID: ${GID:-1000}
   image: botirecicla/app:dev
+  # Built locally; never try to pull it from a registry.
+  pull_policy: build
   env_file: .env
   environment:
     APP_ENV: local

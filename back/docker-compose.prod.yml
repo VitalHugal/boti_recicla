@@ -27,6 +27,7 @@ services:
     build:
       context: .
       target: production
+    pull_policy: build
     depends_on:
       db:
         condition: service_healthy
