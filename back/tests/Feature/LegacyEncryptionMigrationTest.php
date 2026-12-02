@@ -44,4 +44,13 @@ class LegacyEncryptionMigrationTest extends TestCase
 
         $this->artisan('app:migrate-legacy-encryption')->assertSuccessful();
     }
+
+    public function test_fails_cleanly_without_legacy_key(): void
+    {
+        config(['botirecicla.legacy_encryption_key' => null]);
+
+        $this->artisan('app:migrate-legacy-encryption')
+            ->expectsOutputToContain('LEGACY_ENCRYPTION_KEY is not configured')
+            ->assertFailed();
+    }
 }

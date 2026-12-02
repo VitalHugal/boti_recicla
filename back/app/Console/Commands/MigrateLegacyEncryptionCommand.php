@@ -22,7 +22,15 @@ class MigrateLegacyEncryptionCommand extends Command
 
     public function handle(CpfHasher $cpfHasher): int
     {
-        $legacy = new LegacyCipher((string) config('botirecicla.legacy_encryption_key'));
+        $legacyKey = (string) config('botirecicla.legacy_encryption_key');
+
+        if ($legacyKey === '') {
+            $this->error('LEGACY_ENCRYPTION_KEY is not configured. Set it to the old encryption key and run again.');
+
+            return self::FAILURE;
+        }
+
+        $legacy = new LegacyCipher($legacyKey);
         $dryRun = (bool) $this->option('dry-run');
         $migrated = $skipped = $failed = 0;
 
