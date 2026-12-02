@@ -29,99 +29,118 @@ A aplicação foi estruturada para ser consumida por diferentes clientes, como t
 
 ## Tecnologias Utilizadas
 
-- **Backend**: Laravel
-- **Banco de Dados**: MySQL (configurado via `.env`, mas flexível pelo Laravel)
-- **Servidor**: Apache/Nginx (via XAMPP, WAMP, etc.)
-- **Gerenciador de Dependências**: Composer
+- **Backend**: PHP 8.2+ / Laravel 11
+- **Autenticação**: Laravel Sanctum (usuários) e tokens estáticos por cliente (totem e parceiro)
+- **Banco de Dados**: MySQL em produção, SQLite em memória nos testes
+- **Qualidade**: PHPUnit, Laravel Pint e GitHub Actions
 
-## ORM Eloquent
+## Arquitetura
 
-O projeto faz uso extensivo do Eloquent, o ORM (Object-Relational Mapper) integrado do Laravel, para interagir com o banco de dados de forma elegante e intuitiva. Cada tabela do banco de dados possui um "Model" correspondente que é usado para interagir com essa tabela.
+```
+app/
+├── Http/
+│   ├── Controllers/Api/{Totem,Mobile,Partner}  # controllers finos, um por cliente da API
+│   ├── Requests/                               # validação e autorização (FormRequest)
+│   ├── Resources/                              # formato das respostas JSON
+│   ├── Responses/ApiResponse.php               # envelope { success, message, data }
+│   └── Middleware/AuthenticateStaticToken.php  # autenticação máquina-a-máquina
+├── Services/                                   # regras de negócio (pesagem, resgate, cadastro)
+├── Exceptions/BusinessRuleException.php        # violações de regra -> HTTP 4xx
+├── Support/                                    # CpfHasher (HMAC) e LegacyCipher (migração)
+├── Rules/Cpf.php                               # validação dos dígitos verificadores
+├── Jobs/ReportRegisteredUsersToZabbix.php      # monitoramento assíncrono
+└── Console/Commands/                           # exportação de relatórios e migração de dados
+```
 
-### Models Principais
+Decisões principais:
 
--   `User`: Representa os usuários da aplicação.
--   `Participation`: Armazena os registros de participação dos usuários nas pesagens.
--   `Product`: Modela os produtos disponíveis para resgate.
--   `Exits`: Registra as saídas de produtos resgatados pelos usuários.
-
-### Características Utilizadas
-
--   **Mapeamento de Atributos**: A propriedade `$fillable` nos models é usada para definir quais atributos podem ser atribuídos em massa, protegendo contra vulnerabilidades de atribuição em massa.
--   **Soft Deletes**: Models como `User` e `Participation` utilizam o trait `SoftDeletes`. Isso significa que, quando um registro é "excluído", ele não é removido permanentemente do banco de dados. Em vez disso, o atributo `deleted_at` é preenchido, permitindo que os dados sejam recuperados posteriormente, se necessário.
--   **Relacionamentos**: A lógica nos controladores e comandos (por exemplo, `Participation::with('user')`) demonstra o uso de relacionamentos do Eloquent para carregar dados relacionados de forma eficiente (Eager Loading), evitando o problema de N+1 queries.
--   **Convenções**: O Eloquent segue convenções de nomenclatura que permitem ao Laravel assumir os nomes das tabelas e chaves estrangeiras, simplificando o desenvolvimento.
-
-Essa abordagem permite que o código seja mais legível, manutenível e seguro, abstraindo as consultas SQL complexas.
+- **Dados pessoais criptografados** com o encrypter do Laravel (AES-256-CBC + HMAC, chave `APP_KEY`) via cast `encrypted:array`. O CPF é localizado por um HMAC-SHA256 com chave própria (`CPF_HASH_KEY`), que não pode ser revertido por força bruta sem a chave.
+- **Máquina de estados da participação** no `ParticipationService`: cada transição roda em transação com `lockForUpdate`, e o início de pesagem usa um lock de fila para garantir uma pesagem por vez.
+- **Resgate atômico** no `RedemptionService`: valida peso mínimo, saldo de créditos e estoque com as linhas travadas, impedindo resgate duplo e venda acima do estoque.
+- **Erros centralizados** em `bootstrap/app.php`, com status HTTP corretos (401, 403, 404, 409, 422, 500).
+- **Integridade no banco**: uma participação por usuário e um resgate por participação (índices únicos).
 
 ## Primeiros Passos
 
-Siga os passos abaixo para configurar e executar o projeto em seu ambiente de desenvolvimento local.
-
 ### Pré-requisitos
 
-- PHP >= 8.2
-- Composer (compatível com a versão do php)
-- Servidor Web (XAMPP, WAMP, Laragon, etc.)
-- Node.js e NPM (para o frontend, se aplicável)
+- PHP >= 8.2 com as extensões `openssl`, `pdo_mysql` (ou `pdo_sqlite`) e `mbstring`
+- Composer
 
 ### Instalação
 
-1. **Clone o repositório:**
-   ```bash
-   git clone https://github.com/Vgress/Botirecicla.git
-   cd Botirecicla/back
-   ```
+```bash
+git clone https://github.com/Vgress/Botirecicla.git
+cd Botirecicla/back
+composer install
+cp .env.example .env
+php artisan key:generate
+```
 
-2. **Instale as dependências do PHP:**
-   ```bash
-   composer install
-   ```
+Configure no `.env` o banco (`DB_*`) e os segredos da aplicação. Gere cada segredo com `php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"`:
 
-3. **Configure o ambiente:**
-   - Copie o arquivo de exemplo `.env.example` para `.env`.
-   - Gere uma chave para a aplicação:
-     ```bash
-     php artisan key:generate
-     ```
-   - Configure as variáveis de ambiente no arquivo `.env`, principalmente as de conexão com o banco de dados (`DB_*`).
+| Variável | Uso |
+| --- | --- |
+| `TOTEM_API_TOKEN` | Bearer token do totem de pesagem |
+| `PARTNER_API_TOKEN` | Bearer token da API de parceiros |
+| `CPF_HASH_KEY` | Chave do HMAC usado para localizar usuários pelo CPF |
+| `LEGACY_ENCRYPTION_KEY` | Apenas para migrar dados antigos (ver abaixo) |
+| `ZABBIX_*` | Monitoramento (desabilitado por padrão) |
 
-4. **Execute as Migrations:**
-   Crie o banco de dados com o nome definido em `DB_DATABASE` e execute as migrations para criar as tabelas.
-   ```bash
-   php artisan migrate
-   ```
+```bash
+php artisan migrate
+php artisan queue:work   # processa o job do Zabbix
+php artisan serve
+```
 
-5. **Inicie o servidor de desenvolvimento:**
-   ```bash
-   php artisan serve
-   ```
-   A aplicação estará disponível em `http://localhost:8000`.
+### Testes
+
+```bash
+php artisan test
+vendor/bin/pint --test
+```
+
+### Migrando uma base existente
+
+Versões anteriores usavam uma chave de criptografia fixa no código e SHA-256 sem chave para o CPF. Após o deploy, rode uma única vez:
+
+```bash
+LEGACY_ENCRYPTION_KEY="<chave antiga>" php artisan app:migrate-legacy-encryption --dry-run
+LEGACY_ENCRYPTION_KEY="<chave antiga>" php artisan app:migrate-legacy-encryption
+```
+
+O comando é idempotente. Depois de executá-lo, remova `LEGACY_ENCRYPTION_KEY` do ambiente.
 
 ## Comandos Artisan
 
-O projeto inclui comandos personalizados para gerar relatórios e processar dados.
-
-- **`php artisan app:all_exists`**: Gera uma tabela `all_exits` com um relatório de todos os usuários e os produtos que eles resgataram.
-- **`php artisan app:all_participations`**: Cria a tabela `all_participations` com um compilado de todas as participações dos usuários, incluindo detalhes de pesagem e resgates.
-- **`php artisan app:decrypt-all-users`**: Descriptografa e armazena as informações de todos os usuários na tabela `info_ger` para facilitar a consulta.
-- **`php artisan app:participations_pending`**: Gera a tabela `participation_pendings` listando todas as participações com créditos pendentes de resgate.
-- **`php artisan app:report_info`**: Cria a tabela `report_info` com um relatório geral das participações, unindo dados de usuários, produtos e pesagens.
+- **`php artisan app:export-report {users|participations|pending|redemptions} [--with-trashed]`**: exporta um CSV para `storage/app/private/reports`. Os relatórios contêm dados pessoais descriptografados e por isso nunca são gravados no banco.
+- **`php artisan app:migrate-legacy-encryption [--dry-run]`**: recriptografa os dados do formato antigo.
 
 ## Endpoints da API
 
-Abaixo estão alguns dos principais endpoints disponíveis na API.
+Todas as respostas seguem o envelope `{ "success": bool, "message": string, "data"?: any, "errors"?: object }`.
 
-### Totem & Mobile (Autenticação via `access` middleware)
-- `GET /api/check-queue`: Verifica se há alguma pesagem em andamento.
-- `POST /api/start-weighing/{id}`: Inicia o processo de pesagem para um usuário.
-- `POST /api/finish-weighing/{id}`: Finaliza a pesagem.
-- `GET /api/check-results/{id}`: Obtém os resultados da participação.
+### Cadastro (público, limitado a 10 req/min por IP)
+- `POST /api/register`: cadastra o usuário e retorna o token Sanctum usado pelo app mobile.
 
-### API Externa (Autenticação via `token` middleware)
-- `GET /api/check-credits`: Verifica os créditos de um usuário.
-- `POST /api/redeem`: Resgata produtos com os créditos.
-- `GET /api/get-all-products`: Lista todos os produtos disponíveis.
+### Totem (`Authorization: Bearer $TOTEM_API_TOKEN`)
+- `GET /api/check-queue`: informa se há pesagem em andamento.
+- `GET /api/check-finish-weight/{user}`: estado da pesagem do usuário.
+- `POST /api/confirmation-weighing/{user}`: confirma o início da pesagem.
+- `POST /api/send-results/{user}`: registra créditos e peso.
+- `POST /api/finish-interaction/{user}`: encerra a interação.
+- `POST /api/finish-all/{user}`: encerra por timeout e desativa o usuário.
+
+### Mobile (`Authorization: Bearer <token do cadastro>`)
+O usuário só pode operar sobre o próprio `{user}`.
+- `POST /api/start-weighing/{user}`
+- `POST /api/finish-weighing/{user}`
+- `GET /api/check-results/{user}`
+
+### Parceiros (`Authorization: Bearer $PARTNER_API_TOKEN`)
+- `GET /api/check-credits?name=`: participações com créditos pendentes de resgate.
+- `POST /api/redeem`: resgata um produto (`id_user`, `id_product`).
+- `GET /api/get-all-products?credits=`: catálogo com estoque disponível.
 
 ## Licença
 
