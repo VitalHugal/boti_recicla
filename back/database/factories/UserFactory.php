@@ -2,43 +2,51 @@
 
 namespace Database\Factories;
 
+use App\Models\User;
+use App\Support\CpfHasher;
 use Illuminate\Database\Eloquent\Factories\Factory;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 
 /**
- * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Models\User>
+ * @extends Factory<User>
  */
 class UserFactory extends Factory
 {
-    /**
-     * The current password being used by the factory.
-     */
-    protected static ?string $password;
-
-    /**
-     * Define the model's default state.
-     *
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
+        $cpf = self::generateCpf();
+
         return [
-            'name' => fake()->name(),
-            'email' => fake()->unique()->safeEmail(),
-            'email_verified_at' => now(),
-            'password' => static::$password ??= Hash::make('password'),
-            'remember_token' => Str::random(10),
+            'info_user' => [
+                'name' => mb_strtoupper(fake()->name()),
+                'email' => fake()->unique()->safeEmail(),
+                'cpf' => $cpf,
+                'notify' => fake()->boolean(),
+            ],
+            'cpf_hash' => app(CpfHasher::class)->hash($cpf),
         ];
     }
 
-    /**
-     * Indicate that the model's email address should be unverified.
-     */
-    public function unverified(): static
+    public function named(string $name): static
     {
         return $this->state(fn (array $attributes) => [
-            'email_verified_at' => null,
+            'info_user' => [...$attributes['info_user'], 'name' => mb_strtoupper($name)],
         ]);
+    }
+
+    public static function generateCpf(): string
+    {
+        $digits = array_map(fn () => random_int(0, 9), range(1, 9));
+
+        for ($position = 9; $position < 11; $position++) {
+            $sum = 0;
+
+            foreach ($digits as $i => $digit) {
+                $sum += $digit * (($position + 1) - $i);
+            }
+
+            $digits[] = ((10 * $sum) % 11) % 10;
+        }
+
+        return implode('', $digits);
     }
 }

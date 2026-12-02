@@ -2,12 +2,24 @@
 
 namespace App\Models;
 
+use Database\Factories\ParticipationFactory;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/**
+ * One weighing session per user. Lifecycle:
+ * started -> confirmed (totem) -> finished weighing -> results -> finished interaction.
+ */
 class Participation extends Model
 {
-    use SoftDeletes;
+    /** @use HasFactory<ParticipationFactory> */
+    use HasFactory, SoftDeletes;
+
+    protected $table = 'participations';
 
     protected $fillable = [
         'fk_user_id',
@@ -18,109 +30,66 @@ class Participation extends Model
         'redeemed_credit',
         'credit',
         'trash_weight',
-        'over_700'
+        'over_700',
     ];
-    protected $table = 'participations';
-    protected $date = ['deleted_at'];
 
-    public function initialParticipationRules()
+    protected function casts(): array
     {
         return [
-            'started_weighing' => 'required|boolean:1',
+            'started_weighing' => 'boolean',
+            'confirmation_weighing' => 'boolean',
+            'finished_weighing' => 'boolean',
+            'finished_interaction' => 'boolean',
+            'redeemed_credit' => 'boolean',
+            'over_700' => 'boolean',
+            'credit' => 'integer',
+            'trash_weight' => 'integer',
         ];
     }
 
-    public function initialParticipationFeedback()
-    {
-        return [
-            'started_weighing.required' => 'O campo começou a pesagem é obrigatório.',
-            'started_weighing.boolean' => 'Válido apenas 1 para o campo começou a pesagem.',
-        ];
-    }
-
-    public function finishedParticipationRules()
-    {
-        return [
-            'finished_weighing' => 'required|boolean:1',
-        ];
-    }
-
-    public function finishedParticipationFeedback()
-    {
-        return [
-            'finished_weighing.required' => 'O campo finalizou a pesagem é obrigatório.',
-            'finished_weighing.boolean' => 'Válido apenas 1 para o campo começou a pesagem.',
-        ];
-    }
-
-    public function finishedInterationRules()
-    {
-        return [
-            'finished_interaction' => 'required|boolean:1',
-        ];
-    }
-
-    public function finishedInterationFeedback()
-    {
-        return [
-            'finished_interaction.required' => 'O campo finalizar a interação é obrigatório.',
-            'finished_interaction.boolean' => 'Válido apenas 1 para o campo começou a pesagem.',
-        ];
-    }
-
-    public function resultParticipationRules()
-    {
-        return [
-            'credits' => 'required|integer',
-            'weight' => 'required|integer',
-            'over_700' => 'boolean:0,1',
-        ];
-    }
-    public function resultParticipationFeedback()
-    {
-        return [
-            'credits.required' => 'O campo crédito é obrigatório.',
-            'credits.integer' => 'Válido apenas valores númericos para o campo crédito.',
-
-            'weight.required' => 'O campo peso do lixo é obrigatório.',
-            'weight.integer' => 'Válido apenas valores númericos para o campo crédito.',
-
-            'over_700.boolean' => 'Válido apenas 0 ou 1 para o campo maior que 700g.',
-        ];
-    }
-
-    public function redeemCreditsRules()
-    {
-        return [
-            'id' => 'required',
-        ];
-    }
-
-    public function redeemCreditsFeedback()
-    {
-        return [
-            'id.required' => 'O campo id é obrigatório.',
-        ];
-    }
-
-    public function confirmationWeighingRules()
-    {
-        return [
-            'confirmation' => 'required|boolean:1',
-        ];
-    }
-
-    public function confirmationWeighingFeedback()
-    {
-        return [
-            'confirmation.required' => 'O campo confirmação é obrigatório.',
-            'confirmation.boolean' => 'Válido apenas 1 para o campo começou a pesagem.',
-        ];
-    }
-
-
-    public function user()
+    public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'fk_user_id');
+    }
+
+    public function redemption(): HasOne
+    {
+        return $this->hasOne(Redemption::class, 'fk_participation_id');
+    }
+
+    public function isInProgress(): bool
+    {
+        return $this->started_weighing && ! $this->finished_interaction;
+    }
+
+    /**
+     * Totem state for the "check-finish-weight" endpoint:
+     * false = weighing in progress, true = weighing finished, null = nothing to report.
+     */
+    public function weighingStatus(): ?bool
+    {
+        if (! $this->started_weighing) {
+            return null;
+        }
+
+        if ($this->finished_interaction && $this->credit === null && $this->trash_weight === null) {
+            return null;
+        }
+
+        return (bool) $this->finished_weighing;
+    }
+
+    public function scopeInProgress(Builder $query): void
+    {
+        $query->where('started_weighing', true)
+            ->where(fn (Builder $q) => $q->whereNull('finished_interaction')->orWhere('finished_interaction', false));
+    }
+
+    public function scopeEligibleForRedemption(Builder $query): void
+    {
+        $query->where('finished_interaction', true)
+            ->where('trash_weight', '>=', config('botirecicla.min_weight_for_redemption'))
+            ->where(fn (Builder $q) => $q->whereNull('redeemed_credit')->orWhere('redeemed_credit', false))
+            ->whereHas('user');
     }
 }

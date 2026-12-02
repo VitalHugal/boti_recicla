@@ -2,79 +2,62 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
-use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
+/**
+ * Personal data (name, e-mail, CPF, notify) lives encrypted in `info_user`;
+ * `cpf_hash` is a keyed HMAC used for uniqueness lookups.
+ *
+ * @property array{name: string, email: string, cpf: string, notify: bool|null} $info_user
+ * @property-read string|null $name
+ * @property-read string|null $email
+ * @property-read string|null $cpf
+ */
 class User extends Authenticatable
 {
-    /** @use HasFactory<\Database\Factories\UserFactory> */
-    use HasFactory, Notifiable, HasApiTokens, SoftDeletes;
+    /** @use HasFactory<UserFactory> */
+    use HasApiTokens, HasFactory, SoftDeletes;
 
-    /**
-     * The attributes that are mass assignable.
-     *
-     * @var list<string>
-     */
     protected $fillable = [
         'info_user',
         'cpf_hash',
     ];
 
-    protected $table = 'users';
-    protected $dates = ['deleted_at'];
-
-    /**
-     * The attributes that should be hidden for serialization.
-     *
-     * @var list<string>
-     */
     protected $hidden = [
-        'password',
-        'remember_token',
+        'info_user',
+        'cpf_hash',
     ];
 
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
-            'email_verified_at' => 'datetime',
-            'password' => 'hashed',
+            'info_user' => 'encrypted:array',
         ];
     }
 
-    public function rules()
+    public function participation(): HasOne
     {
-        return [
-            'name' => 'required|max:255',
-            'email' => 'required|email|max:255',
-            'cpf' => 'required|digits:11',
-            'notify' => 'boolean:1',
-        ];
+        return $this->hasOne(Participation::class, 'fk_user_id');
     }
 
-    public function feedback()
+    protected function name(): Attribute
     {
-        return [
-            'name.required' => 'O campo nome é obrigatório.',
-            'name.max' => 'O campo nome deve conter até 255 caracteres.',
+        return Attribute::get(fn () => $this->info_user['name'] ?? null);
+    }
 
-            'email.email' => 'E-mail informado não é válido. Por favor, verifique.',
-            'email.required' => 'O campo E-mail é obrigatório.',
-            'email.max' => 'O campo E-mail deve conter até 255 caracteres.',
+    protected function email(): Attribute
+    {
+        return Attribute::get(fn () => $this->info_user['email'] ?? null);
+    }
 
-            'cpf.required' => 'O campo CPF é obrigatório.',
-            'cpf.digits' => 'O campo CPF recisa ter 11 digitos.',
-            'cpf.integer' => 'Válido apenas números no campo CPF.',
-            
-            'notify.boolean' => 'O campo aceito receber notificações aceita apenas 1.',
-        ];
+    protected function cpf(): Attribute
+    {
+        return Attribute::get(fn () => $this->info_user['cpf'] ?? null);
     }
 }
