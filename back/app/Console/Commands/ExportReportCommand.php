@@ -129,7 +129,11 @@ class ExportReportCommand extends Command
         $disk = Storage::disk('local');
         $disk->makeDirectory('reports');
 
-        $handle = fopen($disk->path($path), 'w');
+        $file = $disk->path($path);
+        touch($file);
+        chmod($file, 0600);
+
+        $handle = fopen($file, 'w');
         fputcsv($handle, $header);
 
         $count = 0;

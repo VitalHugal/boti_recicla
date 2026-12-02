@@ -26,6 +26,7 @@ class ExportReportTest extends TestCase
         $csv = Storage::disk('local')->get($files[0]);
         $this->assertStringContainsString("'=CMD|CALC", $csv);
         $this->assertFalse(Schema::hasTable('participation_pendings'));
+        $this->assertSame('0600', substr(sprintf('%o', fileperms(Storage::disk('local')->path($files[0]))), -4));
     }
 
     public function test_rejects_unknown_report(): void
