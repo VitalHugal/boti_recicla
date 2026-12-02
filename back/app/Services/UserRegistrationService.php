@@ -6,6 +6,7 @@ use App\Exceptions\BusinessRuleException;
 use App\Jobs\ReportRegisteredUsersToZabbix;
 use App\Models\User;
 use App\Support\CpfHasher;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -21,7 +22,7 @@ final class UserRegistrationService
 
     /**
      * @param  array{name: string, email: string, cpf: string, notify?: bool|null}  $data
-     * @return array{user: User, token: string}
+     * @return array{user: User, token: string, expires_at: CarbonInterface}
      */
     public function register(array $data): array
     {
@@ -46,14 +47,15 @@ final class UserRegistrationService
                 ],
             ]);
 
-            $token = $user->createToken('mobile')->plainTextToken;
+            $expiresAt = now()->addMinutes(config('sanctum.expiration'));
+            $token = $user->createToken('mobile', expiresAt: $expiresAt)->plainTextToken;
 
             ReportRegisteredUsersToZabbix::dispatch()->afterCommit();
 
             Log::info('User registered.', ['user_id' => $user->id]);
 
             // Clients historically receive only the secret part of the Sanctum token.
-            return ['user' => $user, 'token' => Str::after($token, '|')];
+            return ['user' => $user, 'token' => Str::after($token, '|'), 'expires_at' => $expiresAt];
         }));
     }
 }

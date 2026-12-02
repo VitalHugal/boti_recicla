@@ -17,7 +17,7 @@ use OpenApi\Attributes as OA;
 
         | Cliente | Autenticação | Uso |
         | --- | --- | --- |
-        | **App mobile** | `userToken`: token Sanctum devolvido no cadastro | Iniciar e finalizar a pesagem, ver resultados |
+        | **App mobile** | `userToken`: token Sanctum devolvido no cadastro, válido por 24h | Iniciar e finalizar a pesagem, ver resultados |
         | **Totem** | `totemToken`: valor de `TOTEM_API_TOKEN` | Fila, confirmação, envio de peso e créditos |
         | **Parceiros** | `partnerToken`: valor de `PARTNER_API_TOKEN` | Consulta de créditos, catálogo e resgate |
 
@@ -44,7 +44,7 @@ use OpenApi\Attributes as OA;
 #[OA\SecurityScheme(
     securityScheme: 'userToken',
     type: 'http',
-    description: 'Token devolvido em `POST /api/register` (campo `data.token`).',
+    description: 'Token devolvido em `POST /api/register` (campo `data.token`). Expira em 24 horas.',
     scheme: 'bearer',
 )]
 #[OA\SecurityScheme(

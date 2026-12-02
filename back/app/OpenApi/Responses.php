@@ -9,7 +9,7 @@ use OpenApi\Attributes as OA;
  */
 #[OA\Response(
     response: 'Unauthorized',
-    description: 'Token ausente ou inválido',
+    description: 'Token ausente, inválido ou expirado',
     content: new OA\JsonContent(ref: '#/components/schemas/ApiError', example: ['success' => false, 'message' => 'Unauthorized']),
 )]
 #[OA\Response(

@@ -7,6 +7,7 @@ use App\Models\User;
 use Database\Factories\UserFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
+use Laravel\Sanctum\PersonalAccessToken;
 use Tests\TestCase;
 
 class RegistrationTest extends TestCase
@@ -55,6 +56,39 @@ class RegistrationTest extends TestCase
         $this->withToken($response->json('data.token'))
             ->postJson('/api/start-weighing/'.$response->json('data.id_user_register'), ['started_weighing' => 1])
             ->assertCreated();
+    }
+
+    public function test_issued_token_expires_after_24_hours(): void
+    {
+        $this->freezeSecond();
+
+        $response = $this->postJson('/api/register', $this->payload())
+            ->assertCreated()
+            ->assertJsonPath('data.expires_at', now()->addDay()->toIso8601String());
+
+        $this->assertTrue(PersonalAccessToken::sole()->expires_at->equalTo(now()->addDay()));
+
+        $userId = $response->json('data.id_user_register');
+        $token = $response->json('data.token');
+
+        $this->travel(24)->hours();
+        $this->travel(-1)->second();
+
+        $this->assertNotSame(401, $this->withToken($token)->getJson("/api/check-results/{$userId}")->status());
+
+        $this->travel(2)->seconds();
+        $this->app['auth']->forgetGuards();
+
+        $this->withToken($token)
+            ->getJson("/api/check-results/{$userId}")
+            ->assertUnauthorized();
+    }
+
+    public function test_expired_tokens_are_pruned_daily(): void
+    {
+        $this->artisan('schedule:list')
+            ->expectsOutputToContain('sanctum:prune-expired --hours=24')
+            ->assertSuccessful();
     }
 
     public function test_rejects_duplicate_cpf(): void
